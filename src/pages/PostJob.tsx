@@ -14,6 +14,7 @@ export function PostJobPage() {
     title: '',
     description: '',
     location: '',
+    min_experience_years: '',
     salary_min: '',
     salary_max: '',
     job_type: '',
@@ -61,6 +62,9 @@ export function PostJobPage() {
             title: formData.title.trim(),
             description: formData.description.trim() || null,
             location: formData.location.trim() || null,
+            min_experience_years: formData.min_experience_years
+              ? parseInt(formData.min_experience_years, 10)
+              : 0,
             salary_min: formData.salary_min ? parseFloat(formData.salary_min) : null,
             salary_max: formData.salary_max ? parseFloat(formData.salary_max) : null,
             job_type: formData.job_type.trim() || null,
@@ -166,6 +170,26 @@ export function PostJobPage() {
                 }))
               }
               placeholder="e.g., Mumbai, Maharashtra"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
+            />
+          </div>
+
+          {/* Minimum Experience Years */}
+          <div>
+            <label className="mb-1 block text-sm font-medium text-slate-700">
+              Minimum Experience (years)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={formData.min_experience_years}
+              onChange={(e) =>
+                setFormData((prev) => ({
+                  ...prev,
+                  min_experience_years: e.target.value,
+                }))
+              }
+              placeholder="Optional, e.g. 2"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 placeholder-slate-400 focus:border-primary-500 focus:outline-none focus:ring-1 focus:ring-primary-500"
             />
           </div>

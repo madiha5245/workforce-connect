@@ -67,6 +67,7 @@ export interface Job {
   description: string | null
   required_skills: string[] | null
   location: string | null
+  min_experience_years: number | null
   salary_min: number | null
   salary_max: number | null
   job_type: string | null

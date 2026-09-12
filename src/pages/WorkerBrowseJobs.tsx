@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { AppLayout } from '@/components/AppLayout'
-import type { Job } from '@/types'
+import { calculateWorkerJobMatch } from '@/lib/matching'
+import type { Job, WorkerProfile } from '@/types'
 
 export function WorkerBrowseJobs() {
   const { profile } = useAuth()
   const [jobs, setJobs] = useState<Job[]>([])
+  const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -16,24 +18,30 @@ export function WorkerBrowseJobs() {
 
   useEffect(() => {
     async function fetchJobs() {
-      if (!profile) {
-        setLoading(false)
-        return
-      }
-
       setLoading(true)
       setError(null)
 
       try {
-        const { data, error: fetchError } = await supabase
-          .from('jobs')
-          .select('*')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
+        const [jobsResult, workerProfileResult] = await Promise.all([
+          supabase
+            .from('jobs')
+            .select('*')
+            .eq('is_active', true)
+            .order('created_at', { ascending: false }),
+          profile
+            ? supabase
+                .from('worker_profiles')
+                .select('*')
+                .eq('profile_id', profile.id)
+                .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+        ])
 
-        if (fetchError) throw fetchError
+        if (jobsResult.error) throw jobsResult.error
+        if (workerProfileResult.error) throw workerProfileResult.error
 
-        setJobs((data as Job[]) || [])
+        setJobs((jobsResult.data as Job[]) || [])
+        setWorkerProfile((workerProfileResult.data as WorkerProfile | null) || null)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load jobs')
       } finally {
@@ -45,21 +53,31 @@ export function WorkerBrowseJobs() {
   }, [profile])
 
   // Filter jobs based on search query and location
-  const filteredJobs = jobs.filter((job) => {
-    const matchesSearch =
-      !searchQuery ||
-      job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      job.required_skills?.some((skill) =>
-        skill.toLowerCase().includes(searchQuery.toLowerCase())
-      )
+  const filteredJobs = jobs
+    .map((job) => ({
+      job,
+      match: workerProfile ? calculateWorkerJobMatch(workerProfile, job) : null,
+    }))
+    .filter(({ job }) => {
+      const matchesSearch =
+        !searchQuery ||
+        job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        job.required_skills?.some((skill) =>
+          skill.toLowerCase().includes(searchQuery.toLowerCase())
+        )
 
-    const matchesLocation =
-      !locationFilter ||
-      job.location?.toLowerCase().includes(locationFilter.toLowerCase())
+      const matchesLocation =
+        !locationFilter ||
+        job.location?.toLowerCase().includes(locationFilter.toLowerCase())
 
-    return matchesSearch && matchesLocation
-  })
+      return matchesSearch && matchesLocation
+    })
+    .sort((a, b) => {
+      const scoreA = a.match?.totalScore ?? 0
+      const scoreB = b.match?.totalScore ?? 0
+      return scoreB - scoreA
+    })
 
   return (
     <AppLayout>
@@ -122,8 +140,8 @@ export function WorkerBrowseJobs() {
       {/* Jobs List */}
       {!loading && filteredJobs.length > 0 && (
         <div className="space-y-4">
-          {filteredJobs.map((job) => (
-            <JobCard key={job.id} job={job} />
+          {filteredJobs.map(({ job, match }) => (
+            <JobCard key={job.id} job={job} match={match} />
           ))}
         </div>
       )}
@@ -131,7 +149,13 @@ export function WorkerBrowseJobs() {
   )
 }
 
-function JobCard({ job }: { job: Job }) {
+function JobCard({
+  job,
+  match,
+}: {
+  job: Job
+  match: ReturnType<typeof calculateWorkerJobMatch> | null
+}) {
   const formatSalary = (min: number | null, max: number | null): string => {
     if (min && max) {
       return `₹${min.toLocaleString('en-IN')} - ₹${max.toLocaleString('en-IN')}`
@@ -166,6 +190,22 @@ function JobCard({ job }: { job: Job }) {
 
       {job.description && (
         <p className="mb-4 text-sm text-slate-600 line-clamp-2">{job.description}</p>
+      )}
+
+      {match && (
+        <div className="mb-4 rounded-lg border border-primary-100 bg-primary-50 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-sm font-semibold text-primary-800">🎯 {match.totalScore}% Match</p>
+            <span className="text-[11px] font-medium uppercase tracking-wide text-primary-700">
+              Ranked for you
+            </span>
+          </div>
+          <div className="space-y-1 text-xs text-primary-700">
+            {match.explanation.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </div>
+        </div>
       )}
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2">
